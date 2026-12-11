@@ -7,6 +7,9 @@ import { EditLedger } from '../src/transcript/edits.mjs';
 import { wavHeader } from '../src/server/pcm.mjs';
 import { readWaveHeader } from '../src/handoff/receive.mjs';
 import { summarizeTrace } from '../src/bench/trace.mjs';
+import { summarizeAlignment, sampleOffsetAt, Calibration } from '../src/transcript/alignment.mjs';
+import { TranscriptDesk } from '../src/transcript/desk.mjs';
+import { makeReceipt } from '../src/handoff/receipt.mjs';
 import { parseByteRange } from '../src/server/ranges.mjs';
 
 test('archive clocks and selection bounds', () => {
@@ -76,4 +79,107 @@ test('single, open ended and suffix HTTP ranges', () => {
   assert.deepEqual(parseByteRange('bytes=88-', 100), { start: 88, end: 99, partial: true });
   assert.deepEqual(parseByteRange('bytes=-25', 100), { start: 75, end: 99, partial: true });
   assert.equal(parseByteRange('bytes=101-130', 100), null);
+});
+
+test('sampled reference points spread their offsets between anchors', () => {
+  const samples = [
+    { cueId: 'gate', transcriptTime: 1.2, offset: 0.28 },
+    { cueId: 'labels', transcriptTime: 31.45, offset: 0.24 },
+    { cueId: 'shift', transcriptTime: 116.3, offset: 0.42 }
+  ];
+  assert.equal(sampleOffsetAt([], 40), 0);
+  assert.equal(sampleOffsetAt(samples, 0), 0.28);
+  assert.ok(Math.abs(sampleOffsetAt(samples, 73.875) - 0.33) < 1e-9);
+  assert.equal(sampleOffsetAt(samples, 140), 0.42);
+});
+
+test('alignment reports residual error against calibrated cues', () => {
+  const points = [
+    { cueId: 'gate', transcriptTime: 1.2, audioTime: 1.48 },
+    { cueId: 'labels', transcriptTime: 31.45, audioTime: 31.69 },
+    { cueId: 'shift', transcriptTime: 116.3, audioTime: 116.72 }
+  ];
+  const samples = new Map([
+    ['gate', { cueId: 'gate', transcriptTime: 1.2, audioTime: 1.48, offset: 0.28 }],
+    ['labels', { cueId: 'labels', transcriptTime: 31.45, audioTime: 31.69, offset: 0.24 }],
+    ['shift', { cueId: 'shift', transcriptTime: 116.3, audioTime: 116.72, offset: 0.42 }]
+  ]);
+  const calibrate = (time) => time + sampleOffsetAt(samples.values(), time);
+  const cues = points.map((point) => ({ id: point.cueId, text: point.cueId, start: calibrate(point.transcriptTime) }));
+  const report = summarizeAlignment(points, cues, samples, calibrate);
+  assert.equal(report.sampledCount, 3);
+  assert.equal(report.grade, '已对齐');
+  assert.ok(report.peak < 1e-9);
+  assert.equal(report.localErrors.length, 0);
+  for (const row of report.rows) assert.ok(Math.abs(row.audioTime - row.calibratedTime) < 1e-9);
+});
+
+test('unsampled reference points still expose local residual error', () => {
+  const points = [
+    { cueId: 'gate', transcriptTime: 1.2, audioTime: 1.48 },
+    { cueId: 'labels', transcriptTime: 31.45, audioTime: 31.69 },
+    { cueId: 'shift', transcriptTime: 116.3, audioTime: 116.72 }
+  ];
+  const samples = new Map([
+    ['gate', { cueId: 'gate', transcriptTime: 1.2, audioTime: 1.48, offset: 0.28 }],
+    ['labels', { cueId: 'labels', transcriptTime: 31.45, audioTime: 31.69, offset: 0.24 }]
+  ]);
+  const calibrate = (time) => time + sampleOffsetAt(samples.values(), time);
+  const cues = points.map((point) => ({ id: point.cueId, text: point.cueId, start: calibrate(point.transcriptTime) }));
+  const report = summarizeAlignment(points, cues, samples, calibrate);
+  assert.equal(report.sampledCount, 2);
+  assert.equal(report.grade, '需要校调');
+  assert.equal(report.localErrors.length, 1);
+  assert.equal(report.localErrors[0].cueId, 'shift');
+  assert.ok(Math.abs(report.peak - 0.18) < 1e-9);
+});
+
+test('three sampled points calibrate the whole transcript and receipt', async () => {
+  const recording = {
+    id: 'north-master', title: 't', origin: 'CB-NORTH/A', duration: 156,
+    referencePoints: [
+      { cueId: 'gate', transcriptTime: 1.2, audioTime: 1.48 },
+      { cueId: 'labels', transcriptTime: 31.45, audioTime: 31.69 },
+      { cueId: 'shift', transcriptTime: 116.3, audioTime: 116.72 }
+    ],
+    chapters: [{ cueId: 'gate', title: '入馆', time: 1.2 }, { cueId: 'labels', title: '贴标', time: 31.45 }],
+    tracks: [{ id: 'zh', title: '中文', language: 'zh' }]
+  };
+  const cues = [
+    { id: 'gate', start: 1.2, end: 5.6, speaker: '周', text: 'a', words: [1.2] },
+    { id: 'mid', start: 40, end: 42, speaker: '周', text: 'b', words: [40] },
+    { id: 'labels', start: 31.45, end: 35.6, speaker: '周', text: 'c', words: [31.45] },
+    { id: 'shift', start: 116.3, end: 122.6, speaker: '周', text: 'd', words: [116.3] }
+  ];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ cues }) });
+  try {
+    const calibration = new Calibration();
+    const edits = { connect() {}, addEventListener() {}, textFor: () => undefined, forCurrent: () => [] };
+    const desk = new TranscriptDesk(calibration, edits);
+    await desk.connect(recording);
+    calibration.setSample('gate', 1.48);
+    calibration.setSample('labels', 31.69);
+    calibration.setSample('shift', 116.72);
+
+    const mid = desk.all().find((cue) => cue.id === 'mid');
+    assert.ok(mid.start > 40 && mid.start < 40.4);
+
+    const report = desk.alignment();
+    assert.equal(report.grade, '已对齐');
+    assert.equal(report.sampledCount, 3);
+    assert.ok(report.peak < 1e-9);
+    assert.equal(report.mean, 0);
+
+    const receipt = makeReceipt({
+      recording, range: { start: 0, end: 40 }, selectedTrack: 'zh', cues: desk.all(),
+      edits: [], checkpoints: [], alignment: report, calibration, budget: { admitted: true }
+    }, { start: 0, end: 40, origin: recording.origin, frames: 1, rate: 48000 });
+    assert.equal(receipt.calibration.samples.length, 3);
+    assert.equal(receipt.alignment.peak, report.peak);
+    assert.ok(Math.abs(receipt.captions.find((cue) => cue.id === 'gate').start - 1.48) < 1e-9);
+    assert.ok(receipt.intake.every((point) => point.time >= 0));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

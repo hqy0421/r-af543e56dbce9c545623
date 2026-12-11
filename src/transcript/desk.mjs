@@ -76,7 +76,8 @@ export class TranscriptDesk extends EventTarget {
   }
 
   all() {
-    return this.cues.map((cue) => shiftedCue(cue, this.calibration.offset, this.edits.textFor(cue.id, this.loaded)));
+    const move = (time) => this.calibration.calibratedTime(time);
+    return this.cues.map((cue) => shiftedCue(cue, move, this.edits.textFor(cue.id, this.loaded)));
   }
 
   at(time) {
@@ -104,7 +105,13 @@ export class TranscriptDesk extends EventTarget {
   }
 
   alignment() {
-    return summarizeAlignment(this.recording?.referencePoints ?? [], this.all());
+    const points = this.recording?.referencePoints ?? [];
+    return summarizeAlignment(
+      points,
+      this.all(),
+      this.calibration.samples,
+      (time) => this.calibration.calibratedTime(time)
+    );
   }
 
   setFilter(query) {

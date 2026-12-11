@@ -92,6 +92,7 @@ export class HandoffPanel {
   }
 
   renderReceipt(receipt, clip) {
+    const samples = receipt.calibration?.samples ?? [];
     byId('receipt-fields').replaceChildren(...fields([
       ['原卷', receipt.origin],
       ['取样请求', describeRange(receipt.requestedRange)],
@@ -99,7 +100,11 @@ export class HandoffPanel {
       ['录音帧', String(receipt.actualAudio.frames)],
       ['批准轨道', receipt.selectedTrack],
       ['字幕句数', String(receipt.captions.length)],
-      ['核字记录', String(receipt.edits.length)]
+      ['核字记录', String(receipt.edits.length)],
+      ['时钟校调', samples.length
+        ? `已取样 ${samples.length} 点 · 手工偏移 ${(receipt.calibration.offset ?? 0).toFixed(3)} 秒`
+        : `未取样 · 手工偏移 ${(receipt.calibration?.offset ?? 0).toFixed(3)} 秒`],
+      ['核样偏差', `${receipt.alignment.grade} · 最大 ${Math.round(receipt.alignment.peak * 1000)} ms`]
     ]));
     const list = byId('intake-rows');
     list.replaceChildren();

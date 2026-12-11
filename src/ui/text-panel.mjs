@@ -90,6 +90,9 @@ export class TextPanel {
     byId('correction-save').disabled = !selectedCue;
     byId('correction-reset').disabled = !selectedCue;
     setValue('offset', calibration.offset.toFixed(3));
+    setText('offset-effective', calibration.samples.size
+      ? `按 ${calibration.samples.size} 个取样点分段校调 · 附加手工偏移 ${calibration.offset.toFixed(3)} 秒`
+      : `未取样 · 全卷使用手工偏移 ${calibration.offset.toFixed(3)} 秒`);
     this.renderAlignment();
   }
 
@@ -103,23 +106,38 @@ export class TextPanel {
       this.desk.select(cue.id);
       this.session.seek(cue.start, 'cue');
     }, { title: '跳到字幕入点', className: 'cue-time', data: { jump: cue.id } });
+    const raw = this.desk.cues.find((item) => item.id === cue.id);
+    const shift = raw ? cue.start - raw.start : 0;
+    if (Math.abs(shift) > 0.0005) jump.title = `跳到字幕入点 · 校调 ${shift.toFixed(3)} 秒`;
     return node('div', { className: 'cue-row' }, jump, pick);
   }
 
   renderAlignment() {
     const report = this.desk.alignment();
     const rows = report.rows.map((row) => tableRow([
-      row.label,
+      node('span', { className: 'reference-label' },
+        row.label,
+        ...(row.sampled ? [node('small', { className: 'reference-mark', text: '已取样' })] : [])
+      ),
       positionLabel(row.transcriptTime, 3),
+      positionLabel(row.calibratedTime, 3),
       positionLabel(row.audioTime, 3),
       `${Math.round(row.error * 1000)} ms`,
       node('div', { className: 'reference-actions' },
         button('跳至参考点', () => this.session.seek(row.audioTime, 'reference'), { data: { reference: row.cueId } }),
-        button('取当前位置', () => this.desk.calibration.setSample(row.cueId, this.session.element.currentTime),
+        button(row.sampled ? '重取当前位置' : '取当前位置',
+          () => this.desk.calibration.setSample(row.cueId, this.session.element.currentTime),
           { data: { sample: row.cueId } })
       )
-    ], { cue: row.cueId }));
+    ], { cue: row.cueId, sampled: String(row.sampled) }));
     byId('alignment-rows').replaceChildren(...rows);
-    setText('alignment-grade', `${report.grade} · 最大偏差 ${Math.round(report.peak * 1000)} ms`);
+    const parts = [`${report.grade} · 最大偏差 ${Math.round(report.peak * 1000)} ms`];
+    if (report.sampledCount) parts.push(`已取样 ${report.sampledCount}/${report.rows.length} 点`);
+    if (report.localErrors.length) {
+      const detail = report.localErrors
+        .map((row) => `${row.label.length > 8 ? `${row.label.slice(0, 8)}…` : row.label} ${Math.round(row.error * 1000)} ms`);
+      parts.push(`局部误差：${detail.join('、')}`);
+    }
+    setText('alignment-grade', parts.join(' · '));
   }
 }

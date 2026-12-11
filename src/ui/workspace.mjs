@@ -13,7 +13,7 @@ export class SourcePicker {
     change('profile', (profile) => onPick(session.recording, profile, true));
   }
 
-  present(recording) {
+  present(recording, calibrate = (time) => time) {
     setText('recording-title', recording.title);
     const parts = [
       recording.description,
@@ -23,7 +23,7 @@ export class SourcePicker {
     ];
     setText('recording-summary', parts.join(' · '));
     const chapters = recording.chapters.map(({ time, title, cueId }) => button(
-      `${title} · ${positionLabel(time)}`, () => this.session.seek(time, 'chapter'),
+      `${title} · ${positionLabel(time)}`, () => this.session.seek(calibrate(time), 'chapter'),
       { data: { chapter: cueId, time } }
     ));
     byId('chapters').replaceChildren(...chapters);

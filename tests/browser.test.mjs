@@ -16,11 +16,21 @@ test('built workbench plays a real recording, seeks and assembles a reviewable h
   await cdp.until(`document.querySelector('#track-state').dataset.loaded === 'zh' && document.querySelector('#audio').readyState >= 1`);
   await cdp.value('#profile', 'direct');
   await cdp.until(`document.querySelector('#audio').currentSrc.includes('line=direct') && document.querySelector('#audio').readyState >= 2`);
+  for (const [cueId, audioTime] of [['gate', 1.48], ['labels', 31.69], ['shift', 116.72]]) {
+    await cdp.click(`[data-reference="${cueId}"]`);
+    await cdp.until(`Math.abs(document.querySelector('#audio').currentTime - ${audioTime}) < 0.01 && !document.querySelector('#audio').seeking`);
+    await cdp.click(`[data-sample="${cueId}"]`);
+  }
+  await cdp.until(`document.querySelector('#alignment-grade').textContent.includes('已对齐')`);
+  const alignment = await cdp.evaluate(`document.querySelector('#alignment-grade').textContent`);
+  assert.match(alignment, /已取样 3\/3/);
+  assert.match(alignment, /最大偏差 0 ms/);
+  assert.match(await cdp.evaluate(`document.querySelector('#offset-effective').textContent`), /分段校调/);
   await cdp.click('[data-chapter="labels"]');
-  await cdp.until(`Math.abs(document.querySelector('#audio').currentTime - 31.45) < 0.01 && !document.querySelector('#audio').seeking`);
+  await cdp.until(`Math.abs(document.querySelector('#audio').currentTime - 31.69) < 0.01 && !document.querySelector('#audio').seeking`);
   await cdp.until(`document.querySelector('#active-caption').textContent.includes('标签')`);
   await cdp.click('#play');
-  await cdp.until(`document.querySelector('#audio').currentTime > 31.55`);
+  await cdp.until(`document.querySelector('#audio').currentTime > 31.75`);
   await cdp.click('#pause');
   await cdp.click('#wave-load');
   await cdp.until(`document.querySelector('#wave-info').textContent.includes('64 个采样格')`);

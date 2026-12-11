@@ -74,6 +74,9 @@ export class ArchiveDesk {
         this.attachedTrack = key;
         this.session.attachTrack(track);
       }
+      if (this.transcript.recording) {
+        this.picker.present(this.transcript.recording, (time) => this.calibration.calibratedTime(time));
+      }
       this.queue.add('desk', 'caption', 'timeline', 'handoff');
     });
     follow(this.log, ['change'], add('log', 'handoff'));
@@ -92,7 +95,7 @@ export class ArchiveDesk {
     this.wave.clear();
     this.session.connect(recording, profile, retain);
     if (different) {
-      this.picker.present(recording);
+      this.picker.present(recording, (time) => this.transcript.calibration.calibratedTime(time));
       this.timeline.connect(recording.duration);
       this.text.connect(recording);
       this.transcript.connect(recording);
@@ -114,6 +117,7 @@ export class ArchiveDesk {
       cues: this.transcript.all(),
       edits: this.edits.forCurrent(),
       checkpoints: range ? logs.filter((row) => row.start >= range.start && row.start < range.end) : [],
+      calibration: this.calibration,
       alignment: this.transcript.alignment(),
       budget: this.bench.data().budget,
       logs

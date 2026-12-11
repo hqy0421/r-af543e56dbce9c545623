@@ -313,8 +313,22 @@ canvas {
   border-color: var(--green);
 }
 
-.cue-time, td:nth-child(2), #receipt-fields dd, .metrics dd {
+.cue-time, td:nth-child(2), td:nth-child(3), td:nth-child(4), #receipt-fields dd, .metrics dd {
   font-variant-numeric: tabular-nums;
+}
+
+.reference-label {
+  display: inline-grid;
+  gap: 0.1rem;
+}
+
+.reference-mark {
+  color: var(--green);
+  font-size: 0.72rem;
+}
+
+tr[data-sampled="true"] td {
+  background: #eef3e8;
 }
 
 #correction-text {
