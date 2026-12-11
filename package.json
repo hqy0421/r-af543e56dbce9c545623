@@ -1,0 +1,15 @@
+{
+  "name": "caption-buffer",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server/start.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/unit.test.mjs tests/server.test.mjs",
+    "test:browser": "node --test tests/browser.test.mjs"
+  }
+}

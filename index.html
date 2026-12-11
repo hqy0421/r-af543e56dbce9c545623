@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#ede9df">
+  <title>CaptionBuffer · 口述档案核听台</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="mast">
+    <div>
+      <div class="identity">CaptionBuffer</div>
+      <h1>口述档案核听台</h1>
+    </div>
+    <span class="stamp">合成馆藏</span>
+  </header>
+  <main>
+    <section class="panel source-board" aria-labelledby="source-heading">
+      <div class="source-summary">
+        <h2 id="source-heading">当前卷宗</h2>
+        <h3 id="recording-title">读取馆藏</h3>
+        <p id="recording-summary"></p>
+      </div>
+      <div class="control-group">
+        <label>录音卷 <select id="recording"></select></label>
+        <label>传输档位 <select id="profile"></select></label>
+        <label>字幕轨道 <select id="track"></select></label>
+      </div>
+      <output id="boot-error" role="alert"></output>
+    </section>
+
+    <div class="workbench">
+      <div class="flow">
+        <section class="panel deck" aria-labelledby="listen-heading">
+          <div class="heading-bar">
+            <h2 id="listen-heading">录音与字幕</h2>
+            <output id="transport-state">尚未接通</output>
+          </div>
+          <audio id="audio" preload="metadata" aria-label="当前合成档案录音"></audio>
+          <div class="listening-view">
+            <div class="caption-clock" id="transport-time">00:00.00</div>
+            <div class="caption-speaker" id="active-speaker"></div>
+            <div class="caption-text" id="active-caption">等候字幕</div>
+          </div>
+          <div class="transport">
+            <button type="button" id="play">播放</button>
+            <button type="button" id="pause">暂停</button>
+            <label>倍速
+              <select id="rate">
+                <option value="0.75">0.75×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.25">1.25×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+            </label>
+            <form id="jump-form" class="inline-form">
+              <label>跳至秒数 <input id="jump-time" type="text" inputmode="decimal" placeholder="如 31.69" size="10"></label>
+              <button>跳转</button>
+            </form>
+          </div>
+          <div id="wave-window" class="time-view">
+            <canvas id="timeline" height="94" aria-label="录音时间轴与缓冲标尺"></canvas>
+            <input type="range" id="scrubber" min="0" max="0" value="0" step="0.01" aria-label="跳转录音位置">
+            <div class="timeline-options">
+              <label>时间轴尺度
+                <select id="zoom">
+                  <option value="all">整卷</option>
+                  <option value="30">30 秒</option>
+                  <option value="8">8 秒</option>
+                  <option value="2">2 秒</option>
+                </select>
+              </label>
+              <button type="button" id="pan-back">左移</button>
+              <button type="button" id="pan-forward">右移</button>
+              <button type="button" id="pan-center">当前点居中</button>
+            </div>
+            <output id="buffer-label"></output>
+          </div>
+          <div class="subsection">
+            <h3>章节落点</h3>
+            <div class="button-strip" id="chapters"></div>
+          </div>
+          <div class="subsection">
+            <div class="heading-bar">
+              <h3>局部波形</h3>
+              <div class="button-strip">
+                <button type="button" id="wave-load">读取当前波形</button>
+                <button type="button" id="wave-seek" disabled>跳至波峰</button>
+              </div>
+            </div>
+            <canvas id="wave" height="100" aria-label="本机媒体采样波形"></canvas>
+            <output id="wave-info">等待读取</output>
+          </div>
+        </section>
+
+        <section class="panel proof-panel" aria-labelledby="proof-heading">
+          <div class="heading-bar">
+            <h2 id="proof-heading">文字核样</h2>
+            <output id="track-state">等候轨道</output>
+          </div>
+          <div class="text-tools">
+            <label>过滤句子 <input type="search" id="find-caption" placeholder="人名或正文"></label>
+            <button type="button" id="inspect-vtt">核对 VTT</button>
+            <output id="track-format"></output>
+          </div>
+          <div class="transcript" id="transcript" aria-label="轨道句段"></div>
+          <form id="correction-form" class="subsection">
+            <h3>核字修订</h3>
+            <label>所选句正文 <textarea id="correction-text" rows="2"></textarea></label>
+            <div class="button-strip">
+              <button id="correction-save">保存稿</button>
+              <button type="button" id="correction-reset">恢复轨道稿</button>
+            </div>
+            <output id="correction-info"></output>
+          </form>
+          <div class="subsection">
+            <h3>时钟核样</h3>
+            <div class="text-tools">
+              <form class="inline-form" id="offset-form">
+                <label>字幕偏移（秒） <input type="number" id="offset" min="-5" max="5" step="0.001" value="0"></label>
+                <button>应用</button>
+              </form>
+              <button type="button" id="timing-reset">清除校调</button>
+            </div>
+            <div class="responsive-table">
+              <table aria-label="参考点">
+                <thead><tr><th>参考句</th><th>稿时钟</th><th>录音点</th><th>偏差</th><th>登记</th></tr></thead>
+                <tbody id="alignment-rows"></tbody>
+              </table>
+            </div>
+            <output id="alignment-grade"></output>
+          </div>
+        </section>
+      </div>
+
+      <aside class="flow" aria-label="核听记录与交接">
+        <section class="panel transfer-panel" aria-labelledby="transfer-heading">
+          <div class="heading-bar">
+            <h2 id="transfer-heading">节选与交接</h2>
+            <button type="button" id="handoff-open" aria-controls="handoff-body" aria-expanded="false">打开交接室</button>
+          </div>
+          <div class="selection-grid">
+            <label>入点 <input type="text" id="in-point" inputmode="decimal" value="0"></label>
+            <button type="button" id="mark-in">标入</button>
+            <label>出点 <input type="text" id="out-point" inputmode="decimal" value="8"></label>
+            <button type="button" id="mark-out">标出</button>
+          </div>
+          <div class="button-strip">
+            <button type="button" id="audition">试听选区</button>
+            <button type="button" id="selection-reset">恢复选区</button>
+          </div>
+          <output id="selection-label"></output>
+          <output id="audition-status"></output>
+          <div id="handoff-body" class="subsection" hidden>
+            <h3>交接核对</h3>
+            <ul id="handoff-checks"></ul>
+            <output id="handoff-state">尚未生成</output>
+            <div class="button-strip">
+              <button type="button" id="handoff-prepare">准备交接文件</button>
+              <button type="button" id="handoff-close">关闭交接室</button>
+            </div>
+            <div id="handoff-result" hidden>
+              <dl id="receipt-fields"></dl>
+              <div class="button-strip" id="download-buttons">
+                <button type="button" data-download="audio">下载录音</button>
+                <button type="button" data-download="text">下载字幕</button>
+                <button type="button" data-download="receipt">下载收件单</button>
+                <button type="button" data-download="note">下载核听笺</button>
+              </div>
+              <div class="intake-view">
+                <h4>收件试听点</h4>
+                <div id="intake-rows"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="logs-heading">
+          <h2 id="logs-heading">核听记录</h2>
+          <ul class="listen-log" id="listen-log"></ul>
+          <output id="logs-summary"></output>
+        </section>
+
+        <section class="panel" aria-labelledby="receive-heading">
+          <h2 id="receive-heading">收件复听</h2>
+          <label for="receive-files">打开同批 WAV、JSON 和可选 VTT</label>
+          <input type="file" id="receive-files" multiple accept=".wav,.json,.vtt">
+          <button type="button" id="receive-clear">清除收件</button>
+          <output id="receive-state"></output>
+          <dl id="receive-details" class="metrics"></dl>
+          <ul id="receive-issues"></ul>
+          <div id="receive-audio"></div>
+        </section>
+
+        <section class="panel" aria-labelledby="bench-heading">
+          <div class="heading-bar">
+            <h2 id="bench-heading">交付观测</h2>
+            <button type="button" id="observe-transfer">刷新区间</button>
+          </div>
+          <fieldset class="bench-options">
+            <legend>观测设置</legend>
+            <label>额度 <select id="budget"></select></label>
+            <label><input type="checkbox" id="capture" checked> 记录事件</label>
+            <button type="button" id="clear-trace">清空事件</button>
+          </fieldset>
+          <dl class="metrics" id="transfer-totals"></dl>
+          <ul id="budget-reasons" class="checks"></ul>
+          <details open>
+            <summary>媒体区间响应</summary>
+            <div class="responsive-table transfers">
+              <table aria-label="响应账本">
+                <thead><tr><th>发起</th><th>响应</th><th>区间</th><th>实际写入</th><th>状态</th></tr></thead>
+                <tbody id="transfer-rows"></tbody>
+              </table>
+            </div>
+            <output id="transfer-error"></output>
+          </details>
+          <details open>
+            <summary>媒体事件</summary>
+            <div class="responsive-table trace">
+              <table aria-label="原生媒体时序">
+                <thead><tr><th>事件</th><th>经过</th><th>卷内位置</th><th>备注</th></tr></thead>
+                <tbody id="trace-rows"></tbody>
+              </table>
+            </div>
+          </details>
+          <details id="request-detail">
+            <summary>区间发送明细</summary>
+            <div class="button-strip">
+              <label>请求用途
+                <select id="request-filter">
+                  <option value="all">所有请求</option>
+                  <option value="native">原生录音</option>
+                  <option value="clip">裁样</option>
+                  <option value="waveform">波形</option>
+                </select>
+              </label>
+              <button type="button" id="request-follow">跟随末次请求</button>
+            </div>
+            <output id="request-window"></output>
+            <div id="request-lanes"></div>
+            <dl id="request-fields" class="metrics"></dl>
+          </details>
+          <details id="diagnostic">
+            <summary>线路诊断交接</summary>
+            <div class="button-strip">
+              <button type="button" id="diagnostic-download">下载本次诊断</button>
+              <button type="button" id="diagnostic-hold">保留为参照</button>
+              <button type="button" id="diagnostic-clear">清除参照</button>
+            </div>
+            <label for="diagnostic-file">或打开参照诊断</label>
+            <input type="file" id="diagnostic-file" accept=".json">
+            <output id="diagnostic-state"></output>
+            <dl id="diagnostic-details" class="metrics"></dl>
+          </details>
+          <details>
+            <summary>可见页面帧采样</summary>
+            <div class="button-strip">
+              <button type="button" id="frame-start">采样 3 秒</button>
+              <button type="button" id="frame-stop">结束采样</button>
+            </div>
+            <dl class="metrics" id="frame-stats"></dl>
+          </details>
+        </section>
+      </aside>
+    </div>
+  </main>
+  <footer>本机分段响应与文字校样</footer>
+  <script type="module" src="/src/main.mjs"></script>
+</body>
+</html>
